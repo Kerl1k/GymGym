@@ -13,6 +13,8 @@ interface TimerProps {
   onComplete: () => void;
   timeLeft: number;
   setTimeLeft: React.Dispatch<React.SetStateAction<number>>;
+  /** Larger digits for the full-screen rest overlay. */
+  prominent?: boolean;
 }
 
 const TICK_MS = 250;
@@ -22,6 +24,7 @@ export function Timer({
   onComplete,
   setTimeLeft,
   timeLeft,
+  prominent = false,
 }: TimerProps) {
   const totalDuration = Math.max(duration, 1);
 
@@ -119,17 +122,29 @@ export function Timer({
   return (
     <div className="text-center">
       <div className="mb-4">
-        <div className="text-4xl sm:text-5xl md:text-6xl font-bold text-foreground mb-2">
+        <div
+          className={
+            prominent
+              ? "mb-2 text-7xl font-bold tabular-nums text-foreground sm:text-8xl"
+              : "mb-2 text-4xl font-bold tabular-nums text-foreground sm:text-5xl md:text-6xl"
+          }
+        >
           {minutes.toString().padStart(2, "0")}:
           {seconds.toString().padStart(2, "0")}
         </div>
-        <div className="text-sm sm:text-base text-muted-foreground">
-          Отдых до следующего подхода
+        <div className="text-sm text-muted-foreground sm:text-base">
+          {prominent ? "до следующего подхода" : "Отдых до следующего подхода"}
         </div>
       </div>
 
       <div className="mb-6">
-        <div className="h-2 sm:h-3 bg-muted rounded-full overflow-hidden">
+        <div
+          className={
+            prominent
+              ? "h-3 overflow-hidden rounded-full bg-muted"
+              : "h-2 overflow-hidden rounded-full bg-muted sm:h-3"
+          }
+        >
           <div
             className="h-full bg-primary transition-all duration-1000"
             style={{ width: `${progress}%` }}

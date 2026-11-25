@@ -1,50 +1,71 @@
-import { PlusIcon, XIcon } from "lucide-react";
+import { CheckIcon, PlusIcon, XIcon } from "lucide-react";
 
-import {
-  cloneUnitsTemplate,
-} from "@/shared/lib/active-training-units";
+import { cloneUnitsTemplate } from "@/shared/lib/active-training-units";
+import { cn } from "@/shared/lib/css";
 import { ApiSchemas } from "@/shared/schema";
-import { Card, CardContent } from "@/shared/ui/kit/card";
+import { Button } from "@/shared/ui/kit/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/kit/card";
 
-interface SetTrackerProps {
+import { formatSetSummary } from "../model/set-summary";
+
+type SetTrackerProps = {
   exercise: ApiSchemas["ActiveTraining"]["exercises"][0];
   setTraining: React.Dispatch<
     React.SetStateAction<ApiSchemas["ActiveTraining"]>
   >;
   indexCurrentExercise: number;
+  previousSets?: ApiSchemas["Set"][];
+};
+
+function summaryForRow(
+  set: ApiSchemas["Set"],
+  seed: ApiSchemas["Set"] | undefined,
+): string {
+  const units = set.units.map((unit, index) => {
+    if (unit.value !== 0) return unit;
+    const seeded = seed?.units[index]?.value;
+    if (typeof seeded === "number" && seeded > 0) {
+      return { ...unit, value: seeded };
+    }
+    return unit;
+  });
+  return formatSetSummary({ ...set, units });
 }
 
 export function SetTracker({
   exercise,
   setTraining,
   indexCurrentExercise,
+  previousSets = [],
 }: SetTrackerProps) {
-  const currentActive = exercise.sets.filter((set) => set.done).length;
+  const doneCount = exercise.sets.filter((set) => set.done).length;
+  const allDone = exercise.sets.length > 0 && doneCount >= exercise.sets.length;
+  const currentIndex = allDone
+    ? -1
+    : Math.min(doneCount, Math.max(exercise.sets.length - 1, 0));
 
   const addSet = () => {
     setTraining((prev) => {
-      const updatedExercises = prev.exercises.map((ex, index) => {
-        if (index === indexCurrentExercise) {
-          const lastSet = ex.sets[ex.sets.length - 1];
-          const newUnits = lastSet
-            ? cloneUnitsTemplate(lastSet)
-            : [
-                { name: "Вес", value: 0 },
-                { name: "Повторения", value: 12 },
-              ];
+      const updatedExercises = prev.exercises.map((item, index) => {
+        if (index !== indexCurrentExercise) return item;
+        const lastSet = item.sets[item.sets.length - 1];
+        const newUnits = lastSet
+          ? cloneUnitsTemplate(lastSet)
+          : [
+              { name: "Вес", value: 0 },
+              { name: "Повторения", value: 12 },
+            ];
 
-          return {
-            ...ex,
-            sets: [
-              ...ex.sets,
-              {
-                done: false,
-                units: newUnits,
-              },
-            ],
-          };
-        }
-        return ex;
+        return {
+          ...item,
+          sets: [
+            ...item.sets,
+            {
+              done: false,
+              units: newUnits,
+            },
+          ],
+        };
       });
 
       return {
@@ -56,16 +77,12 @@ export function SetTracker({
 
   const deleteSet = (setIndex: number) => {
     setTraining((prev) => {
-      const updatedExercises = prev.exercises.map((ex, index) => {
-        if (index === indexCurrentExercise) {
-          const updatedSets = ex.sets.filter((_, index) => index !== setIndex);
-
-          return {
-            ...ex,
-            sets: updatedSets,
-          };
-        }
-        return ex;
+      const updatedExercises = prev.exercises.map((item, index) => {
+        if (index !== indexCurrentExercise) return item;
+        return {
+          ...item,
+          sets: item.sets.filter((_, indexInSets) => indexInSets !== setIndex),
+        };
       });
 
       return {
@@ -77,55 +94,80 @@ export function SetTracker({
 
   return (
     <Card>
+      <CardHeader className="pb-0">
+        <CardTitle className="text-base sm:text-lg">
+          Подходы {doneCount}/{exercise.sets.length}
+        </CardTitle>
+      </CardHeader>
       <CardContent>
-        <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 md:grid-cols-4">
-          {exercise.sets.map((set, index) => (
-            <div
-              key={index}
-              className={`relative rounded-xl p-2 text-center sm:p-4 ${index < currentActive ? "bg-green-700 border-2 border-green-700" : "bg-card border-2 border-border"}`}
-            >
-              {!set.done && exercise.sets.length > 1 && (
-                <button
-                  className="absolute top-1 right-1 w-5 h-5 bg-red-500 rounded-full flex items-center justify-center text-white hover:bg-red-600 transition-colors"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteSet(index);
-                  }}
-                  title="Удалить подход"
-                >
-                  <XIcon className="h-3 w-3" />
-                </button>
-              )}
-              <div className="text-xs sm:text-sm text-muted-foreground mb-1">
-                Подход {index + 1}
-              </div>
-              <div className="mb-2">
-                <div className="min-w-0 whitespace-normal break-words text-xl sm:text-2xl font-bold text-foreground leading-tight">
-                  {set.units?.[0]?.value ?? 0} {set.units?.[0]?.name ?? ""}
-                </div>
-                {set.units?.[1] && (
-                  <div className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
-                    {set.units[1].value} {set.units[1].name}
-                  </div>
+        <ul className="divide-y divide-border">
+          {exercise.sets.map((set, index) => {
+            const isCurrent = index === currentIndex;
+            const previousInWorkout =
+              index > 0 ? exercise.sets[index - 1] : undefined;
+            const historySet =
+              previousSets.length > 0
+                ? previousSets[Math.min(index, previousSets.length - 1)]
+                : undefined;
+            const seed = previousInWorkout?.units.some((unit) => unit.value > 0)
+              ? previousInWorkout
+              : historySet;
+            const summary = isCurrent
+              ? summaryForRow(set, seed)
+              : formatSetSummary(set);
+            const label = summary || (isCurrent ? "сейчас" : "—");
+
+            return (
+              <li
+                key={index}
+                className={cn(
+                  "flex min-h-11 items-center gap-3 py-2",
+                  isCurrent && "rounded-lg bg-primary/10 px-2",
                 )}
-              </div>
-            </div>
-          ))}
-          <div
-            className="cursor-pointer rounded-xl border-2 border-dashed border-border bg-card p-2 text-center transition-colors hover:border-primary sm:p-4"
-            onClick={addSet}
-          >
-            <div className="text-xs sm:text-sm text-muted-foreground mb-1">
-              Подход {exercise.sets.length + 1}
-            </div>
-            <div className="text-xl sm:text-2xl font-bold text-primary mb-2">
-              <PlusIcon className="h-6 w-6 mx-auto" />
-            </div>
-            <div className="text-xs sm:text-sm font-medium text-primary">
-              Добавить
-            </div>
-          </div>
-        </div>
+              >
+                <span className="w-6 shrink-0 text-sm tabular-nums text-muted-foreground">
+                  {index + 1}
+                </span>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 text-sm tabular-nums sm:text-base",
+                    set.done ? "text-muted-foreground" : "text-foreground",
+                    isCurrent && "font-medium text-foreground",
+                  )}
+                >
+                  {label}
+                </span>
+                {set.done && (
+                  <CheckIcon
+                    className="size-4 shrink-0 text-primary"
+                    aria-label="Выполнен"
+                  />
+                )}
+                {!set.done && exercise.sets.length > 1 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8 text-muted-foreground hover:text-destructive"
+                    aria-label={`Удалить подход ${index + 1}`}
+                    onClick={() => deleteSet(index)}
+                  >
+                    <XIcon className="size-4" />
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <Button
+          type="button"
+          variant="ghost"
+          className="mt-2 w-full gap-2"
+          onClick={addSet}
+        >
+          <PlusIcon className="size-4" />
+          Добавить подход
+        </Button>
       </CardContent>
     </Card>
   );

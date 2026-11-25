@@ -18,10 +18,10 @@ type ExercisesSidebarProps = {
   indexCurrentExercise: number;
   activeExerciseIndex: number;
   selectedExerciseIndex: number | null;
-  setSelectedExerciseIndex: React.Dispatch<
-    React.SetStateAction<number | null>
+  setSelectedExerciseIndex: React.Dispatch<React.SetStateAction<number | null>>;
+  setTraining: React.Dispatch<
+    React.SetStateAction<ApiSchemas["ActiveTraining"]>
   >;
-  setTraining: React.Dispatch<React.SetStateAction<ApiSchemas["ActiveTraining"]>>;
   openExerciseModal: () => void;
   onReplaceExercise: (index: number) => void;
 };
@@ -42,7 +42,8 @@ type ExerciseRowProps = {
 
 const rowIconButtonBase =
   "inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background transition-colors";
-const rowIconButtonEnabled = "text-foreground hover:bg-accent/40 active:scale-95";
+const rowIconButtonEnabled =
+  "text-foreground hover:bg-accent/40 active:scale-95";
 const rowIconButtonDisabled = "cursor-not-allowed text-muted-foreground/60";
 
 const ExerciseRow: FC<ExerciseRowProps> = ({
@@ -239,4 +240,3 @@ export const ExercisesSidebar: FC<ExercisesSidebarProps> = ({
     </div>
   );
 };
-

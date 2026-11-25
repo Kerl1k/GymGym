@@ -3,7 +3,6 @@ import { useState, useEffect, FC, useCallback, useRef, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { useExercisesFetchList } from "@/entities/exercises/use-exercises-fetch-list";
-import { connectivityStore, syncEngine } from "@/entities/offline";
 import { useUpdateActiveTraining } from "@/entities/training-active/use-active-training-change";
 import { useEndActiveTraining } from "@/entities/training-active/use-active-training-end";
 import {
@@ -17,7 +16,6 @@ import {
 import { runInBackground } from "@/shared/lib/background";
 import { normalizeRestTime } from "@/shared/lib/rest-time";
 import { toast } from "@/shared/lib/toast";
-import { useMobxSelector } from "@/shared/lib/useMobxSelector";
 import { useOpen } from "@/shared/lib/useOpen";
 import { useWakeLock } from "@/shared/lib/useWakeLock";
 import { ROUTES } from "@/shared/model/routes";
@@ -28,15 +26,17 @@ import { Loader } from "@/shared/ui/kit/loader";
 
 import { CurrentExercise } from "../components/current-exercise";
 import { SetTracker } from "../components/set-tracker";
+import { describeUpcomingSet } from "../model/set-summary";
 import { getIndex } from "../model/utils";
 
 import styles from "./ActiveTrainingContent.module.scss";
-import { ActiveTrainingHeader } from "./ActiveTrainingHeader";
+import {
+  ActiveTrainingActions,
+  ActiveTrainingHeader,
+} from "./ActiveTrainingHeader";
 import { ExercisesSidebar } from "./ExercisesSidebar";
-import { NotedWeightModal } from "./NotedWeightModal";
 import { RestTimer } from "./RestTimer";
 
-type TrainingSyncStatus = "synced" | "syncing" | "error" | "offline";
 const SYNC_DEBOUNCE_MS = 1200;
 
 function commitOpenSet(
@@ -99,7 +99,6 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
   useWakeLock();
 
   const navigate = useNavigate();
-  const { close, isOpen, open } = useOpen();
   const {
     close: closeExerciseModal,
     isOpen: isExerciseModalOpen,
@@ -109,39 +108,23 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
     {},
   );
 
-  const engineStatus = useMobxSelector(() => {
-    if (!connectivityStore.isOnline) return "offline" as const;
-    if (syncEngine.status === "syncing") return "syncing" as const;
-    if (syncEngine.status === "error" || syncEngine.pendingCount > 0) {
-      return syncEngine.status === "error"
-        ? ("error" as const)
-        : ("syncing" as const);
-    }
-    return "synced" as const;
-  });
-
   const [trainingData, setTrainingData] =
     useState<ApiSchemas["ActiveTraining"]>(data);
-  const [prevExercise, setPrevExercise] = useState(
-    data.exercises[0]?.sets || [],
-  );
   const [isResting, setIsResting] = useState(false);
+  const [restSeconds, setRestSeconds] = useState(0);
+  const [restHint, setRestHint] = useState("");
   const [selectedExerciseIndex, setSelectedExerciseIndex] = useState<
     number | null
   >(null);
-  const [isRetryingSync, setIsRetryingSync] = useState(false);
   const { previousSetsByExerciseName, setHistoryByExerciseName } =
     useLatestTrainingHistoryByName({
       trainingName: trainingData.name,
     });
 
   const latestTrainingRef = useRef<ApiSchemas["ActiveTraining"]>(data);
-  const pendingRestMsRef = useRef<number>(0);
   const syncTimeoutRef = useRef<number | null>(null);
   const hasHydratedRef = useRef(false);
   const finishingRef = useRef(false);
-
-  const syncStatus: TrainingSyncStatus = engineStatus;
 
   const indexCurrentExercise = getIndex(trainingData.exercises);
   const activeExerciseIndex = selectedExerciseIndex ?? indexCurrentExercise;
@@ -296,36 +279,22 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
     return { finished: false };
   };
 
-  const handleSetCompletion = async () => {
-    const currentExercise = trainingData.exercises[activeExerciseIndex];
-    const currentSets = currentExercise?.sets.filter((set) => set.done).length;
-    const isSelectedFullyCompletedExercise =
+  const handleSetCompletion = async (completedSet: ApiSchemas["Set"]) => {
+    const exerciseIndex = activeExerciseIndexRef.current;
+    const currentExercise = latestTrainingRef.current.exercises[exerciseIndex];
+    const restTime = currentExercise?.restTime ?? 0;
+    const skipRest =
       selectedExerciseIndex !== null &&
-      selectedExerciseIndex !== indexCurrentExercise &&
-      currentExercise?.sets.every((set) => set.done);
+      selectedExerciseIndex !== indexCurrentExerciseRef.current &&
+      !!currentExercise?.sets.every((set) => set.done);
 
-    setPrevExercise(
-      currentExercise?.sets?.[currentSets]
-        ? [currentExercise?.sets?.[currentSets]]
-        : [],
-    );
+    const { finished } = await completeSet(completedSet);
+    if (finished || skipRest || restTime <= 0) return;
 
-    pendingRestMsRef.current =
-      !isSelectedFullyCompletedExercise && (currentExercise?.restTime ?? 0) > 0
-        ? (currentExercise?.restTime ?? 0) * 1000
-        : 0;
-
-    open();
+    setRestSeconds(restTime);
+    setRestHint(describeUpcomingSet(latestTrainingRef.current.exercises));
+    setIsResting(true);
   };
-
-  const handleAfterNotedWeightClose = useCallback(() => {
-    const delayMs = pendingRestMsRef.current;
-    pendingRestMsRef.current = 0;
-
-    if (delayMs > 0) {
-      setIsResting(true);
-    }
-  }, []);
 
   const finishTraining = async (snapshot?: ApiSchemas["ActiveTraining"]) => {
     if (finishingRef.current) return;
@@ -399,12 +368,9 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
 
   const changeRef = useRef(change);
   changeRef.current = change;
-  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    isMountedRef.current = true;
     return () => {
-      isMountedRef.current = false;
       if (finishingRef.current) return;
       if (syncTimeoutRef.current !== null) {
         window.clearTimeout(syncTimeoutRef.current);
@@ -416,18 +382,6 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
       }
     };
   }, []);
-
-  const handleRetrySync = useCallback(async () => {
-    setIsRetryingSync(true);
-    try {
-      await flushTrainingSync();
-      await syncEngine.flush({ force: true });
-    } catch (error) {
-      console.error("Не удалось повторить синхронизацию", error);
-    } finally {
-      if (isMountedRef.current) setIsRetryingSync(false);
-    }
-  }, [flushTrainingSync]);
 
   useEffect(() => {
     if (selectedExerciseIndex === null) return;
@@ -451,40 +405,31 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
       <div className={styles.layoutContainer}>
         <div className={styles.contentContainer}>
           <div className={styles.headerSection}>
-            <ActiveTrainingHeader
-              name={trainingData.name}
-              exerciseId={activeExercise?.id}
-              finishTraining={finishTraining}
-              syncStatus={syncStatus}
-              onRetrySync={handleRetrySync}
-              isRetryingSync={isRetryingSync}
-            />
+            <ActiveTrainingHeader name={trainingData.name} />
           </div>
           <div className={styles.gridLayout}>
             <div className={styles.mainContent}>
               {activeExercise?.sets?.length > 0 && (
                 <CurrentExercise
                   exercise={activeExercise}
+                  exerciseIndex={activeExerciseIndex}
                   setTraining={setTrainingWrapper}
-                  onCompleteSet={handleSetCompletion}
+                  onCompleteSet={(set) => {
+                    runInBackground(
+                      handleSetCompletion(set),
+                      "Не удалось сохранить подход",
+                    );
+                  }}
                   showCompleteButton={!isViewingPastExercise}
                   previousSets={previousSetsForActiveExercise}
                   previousSetHistory={previousSetHistoryForActiveExercise}
-                />
-              )}
-              {isResting && (
-                <RestTimer
-                  restTime={
-                    trainingData.exercises[activeExerciseIndex]?.restTime ?? 0
-                  }
-                  setIsResting={setIsResting}
-                  isResting={isResting}
                 />
               )}
               <SetTracker
                 exercise={activeExercise}
                 setTraining={setTrainingWrapper}
                 indexCurrentExercise={activeExerciseIndex}
+                previousSets={previousSetsForActiveExercise}
               />
             </div>
             <div className={styles.sidebarContent}>
@@ -525,17 +470,17 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
               />
             </div>
           </div>
+          <ActiveTrainingActions finishTraining={finishTraining} />
         </div>
-        <NotedWeightModal
-          close={close}
-          onAfterClose={handleAfterNotedWeightClose}
-          currentExercise={activeExercise}
-          initialData={prevExercise}
-          previousSets={previousSetsForActiveExercise}
-          isOpen={isOpen}
-          completeSet={completeSet}
-        />
       </div>
+      {isResting && (
+        <RestTimer
+          restTime={restSeconds}
+          setIsResting={setIsResting}
+          isResting={isResting}
+          nextLabel={restHint}
+        />
+      )}
     </div>
   );
 };
