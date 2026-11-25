@@ -1,5 +1,8 @@
 import { authStore } from "@/entities/auth/auth.store";
-import { exercisesStore } from "@/entities/exercises/exercises.store";
+import {
+  EXERCISES_PAGE_SIZE,
+  exercisesStore,
+} from "@/entities/exercises/exercises.store";
 import { bootstrapOffline } from "@/entities/offline/bootstrap";
 import { trainingStore } from "@/entities/training/training.store";
 import { activeTrainingStore } from "@/entities/training-active/active-training.store";
@@ -49,7 +52,7 @@ export async function prefetchProtectedAppData(): Promise<void> {
     authStore.fetchProfile(),
     activeTrainingStore.fetch(),
     trainingStore.fetchList(trainingQuery),
-    exercisesStore.fetchList(20),
+    exercisesStore.fetchList({ page: 1, limit: EXERCISES_PAGE_SIZE }),
     trainingHistoryStore.fetchList(historyQuery),
   ]);
 }

@@ -10,7 +10,6 @@ import {
   createLocalHistoryId,
   enqueueMutation,
   readActiveTrainingSnapshot,
-  readExercisesSnapshot,
   readOutbox,
   readTrainingsSnapshot,
   requestFlush,
@@ -280,10 +279,7 @@ class ActiveTrainingStore {
         }
       }
 
-      const catalog =
-        exercisesStore.getList(20)?.content ??
-        (await readExercisesSnapshot())?.content ??
-        [];
+      const catalog = await exercisesStore.readCatalog();
 
       const localActive = buildActiveTrainingFromTemplate(
         template,

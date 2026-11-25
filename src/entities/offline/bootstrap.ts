@@ -49,7 +49,7 @@ async function runBootstrap(): Promise<void> {
 
       const skipActive = activeTrainingStore.isStarting;
       await Promise.allSettled([
-        exercisesStore.fetchList(20, true),
+        exercisesStore.refetchKnownLists(),
         trainingStore.fetchList(
           {
             page: 1,

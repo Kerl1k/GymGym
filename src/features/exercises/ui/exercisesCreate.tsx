@@ -18,6 +18,7 @@ import { ToggleAddFavorite } from "@/shared/ui/kit/toggleAddFavorite";
 type ExercisesCreateProps = {
   close: () => void;
   exercises?: ApiSchemas["ExerciseType"];
+  onCreated?: () => void;
 };
 
 /** Подсказки для поля «единица измерения» (можно ввести любой текст). */
@@ -212,6 +213,7 @@ function GymUnitCombo({ value, onChange, placeholder }: GymUnitComboProps) {
 export const ExercisesCreate: FC<ExercisesCreateProps> = ({
   close,
   exercises,
+  onCreated,
 }) => {
   const [form, setForm] = useState<ApiSchemas["ExerciseTypeCreateBody"]>({
     name: "",
@@ -269,6 +271,7 @@ export const ExercisesCreate: FC<ExercisesCreateProps> = ({
           : normalizeUnits(defaultUnitRows()),
     });
 
+    onCreated?.();
     close();
   };
 

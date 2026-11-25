@@ -6,7 +6,6 @@ import {
   connectivityStore,
   createLocalTraining,
   enqueueMutation,
-  readExercisesSnapshot,
   readTrainingsSnapshot,
   removeTrainingFromSnapshot,
   requestFlush,
@@ -287,10 +286,7 @@ class TrainingStore {
   async create(data: ApiSchemas["TrainingCreateBody"]): Promise<void> {
     this.createPending = true;
     try {
-      const catalog =
-        exercisesStore.getList(20)?.content ??
-        (await readExercisesSnapshot())?.content ??
-        [];
+      const catalog = await exercisesStore.readCatalog();
       const local = createLocalTraining(data, catalog);
 
       runInAction(() => {
@@ -330,10 +326,7 @@ class TrainingStore {
   async change(data: ApiSchemas["TrainingUpdateBody"]): Promise<void> {
     this.changePending = true;
     try {
-      const catalog =
-        exercisesStore.getList(20)?.content ??
-        (await readExercisesSnapshot())?.content ??
-        [];
+      const catalog = await exercisesStore.readCatalog();
       const byId = new Map(catalog.map((item) => [item.id, item]));
       const existing = this.byId.get(data.id);
 
