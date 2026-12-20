@@ -189,6 +189,7 @@ export const ExercisesSidebar: FC<ExercisesSidebarProps> = ({
   return (
     <div className="space-y-2.5 sm:space-y-3">
       {selectedExerciseIndex !== null &&
+        indexCurrentExercise !== -1 &&
         selectedExerciseIndex !== indexCurrentExercise && (
           <button
             type="button"

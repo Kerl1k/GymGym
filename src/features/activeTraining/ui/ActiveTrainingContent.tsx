@@ -10,6 +10,7 @@ import {
   useLatestTrainingHistoryByName,
 } from "@/entities/training-history/use-latest-training-history-by-name";
 import {
+  cloneUnitsTemplate,
   isUntouchedSet,
   unitsFromCatalogStrings,
 } from "@/shared/lib/active-training-units";
@@ -22,7 +23,6 @@ import { ROUTES } from "@/shared/model/routes";
 import { ApiSchemas } from "@/shared/schema";
 import { Card, CardContent, CardHeader, CardTitle } from "@/shared/ui/kit/card";
 import { ExerciseSelectModal } from "@/shared/ui/kit/exercise-select-modal";
-import { Loader } from "@/shared/ui/kit/loader";
 
 import { CurrentExercise } from "../components/current-exercise";
 import { SetTracker } from "../components/set-tracker";
@@ -34,8 +34,13 @@ import {
   ActiveTrainingActions,
   ActiveTrainingHeader,
 } from "./ActiveTrainingHeader";
+import {
+  ContinuationPrompt,
+  ContinuationPromptState,
+} from "./ContinuationPrompt";
 import { ExercisesSidebar } from "./ExercisesSidebar";
 import { RestTimer } from "./RestTimer";
+import { SetTransition } from "./SetTransition";
 
 const SYNC_DEBOUNCE_MS = 1200;
 
@@ -113,6 +118,9 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
   const [isResting, setIsResting] = useState(false);
   const [restSeconds, setRestSeconds] = useState(0);
   const [restHint, setRestHint] = useState("");
+  const [setGapLabel, setSetGapLabel] = useState<string | null>(null);
+  const [continuation, setContinuation] =
+    useState<ContinuationPromptState | null>(null);
   const [selectedExerciseIndex, setSelectedExerciseIndex] = useState<
     number | null
   >(null);
@@ -125,12 +133,20 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
   const syncTimeoutRef = useRef<number | null>(null);
   const hasHydratedRef = useRef(false);
   const finishingRef = useRef(false);
+  const promptedCompleteRef = useRef(false);
+  const restoreWorkoutPromptRef = useRef(false);
 
   const indexCurrentExercise = getIndex(trainingData.exercises);
-  const activeExerciseIndex = selectedExerciseIndex ?? indexCurrentExercise;
+  const fallbackExerciseIndex = Math.max(trainingData.exercises.length - 1, 0);
+  const activeExerciseIndex =
+    selectedExerciseIndex ??
+    (indexCurrentExercise === -1
+      ? fallbackExerciseIndex
+      : indexCurrentExercise);
   const activeExercise = trainingData.exercises[activeExerciseIndex];
   const isViewingPastExercise =
     selectedExerciseIndex !== null &&
+    indexCurrentExercise !== -1 &&
     selectedExerciseIndex !== indexCurrentExercise;
   const activeExerciseIndexRef = useRef(activeExerciseIndex);
   activeExerciseIndexRef.current = activeExerciseIndex;
@@ -270,30 +286,128 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
     latestTrainingRef.current = nextTraining;
     setTrainingWrapper(nextTraining);
 
-    const nextIndex = getIndex(updatedExercises);
+    return { finished: getIndex(updatedExercises) === -1 };
+  };
 
-    if (nextIndex === -1) {
-      await finishTraining(nextTraining);
-      return { finished: true };
-    }
-    return { finished: false };
+  const startRest = (restTime: number) => {
+    if (restTime <= 0) return;
+    setSetGapLabel(null);
+    setRestSeconds(restTime);
+    setRestHint(describeUpcomingSet(latestTrainingRef.current.exercises));
+    setIsResting(true);
+  };
+
+  const showSetGap = () => {
+    const upcoming =
+      describeUpcomingSet(latestTrainingRef.current.exercises) ||
+      "Следующий подход";
+    setIsResting(false);
+    setSetGapLabel(upcoming);
   };
 
   const handleSetCompletion = async (completedSet: ApiSchemas["Set"]) => {
     const exerciseIndex = activeExerciseIndexRef.current;
     const currentExercise = latestTrainingRef.current.exercises[exerciseIndex];
     const restTime = currentExercise?.restTime ?? 0;
+    const doneCount =
+      currentExercise?.sets.filter((set) => set.done).length ?? 0;
+    const plannedCount = currentExercise?.sets.length ?? 0;
+    const finishesPlannedSets =
+      plannedCount > 0 && doneCount === plannedCount - 1;
     const skipRest =
       selectedExerciseIndex !== null &&
       selectedExerciseIndex !== indexCurrentExerciseRef.current &&
       !!currentExercise?.sets.every((set) => set.done);
 
     const { finished } = await completeSet(completedSet);
-    if (finished || skipRest || restTime <= 0) return;
+    if (skipRest) return;
 
-    setRestSeconds(restTime);
-    setRestHint(describeUpcomingSet(latestTrainingRef.current.exercises));
-    setIsResting(true);
+    const exercises = latestTrainingRef.current.exercises;
+    const nextExercise = exercises.find(
+      (exercise, index) =>
+        index !== exerciseIndex && exercise.sets.some((set) => !set.done),
+    );
+
+    if (finished || (finishesPlannedSets && !nextExercise)) {
+      promptedCompleteRef.current = true;
+      setSelectedExerciseIndex(exerciseIndex);
+      setContinuation({
+        kind: "workout",
+        exerciseIndex,
+        exerciseName: currentExercise?.name ?? "",
+        restTime,
+      });
+      return;
+    }
+
+    if (finishesPlannedSets && nextExercise) {
+      setSelectedExerciseIndex(exerciseIndex);
+      setContinuation({
+        kind: "exercise",
+        exerciseIndex,
+        exerciseName: currentExercise?.name ?? "",
+        nextExerciseName: nextExercise.name,
+        restTime,
+      });
+      return;
+    }
+
+    if (restTime <= 0) {
+      showSetGap();
+      return;
+    }
+
+    startRest(restTime);
+  };
+
+  const appendOpenSet = (exerciseIndex: number) => {
+    const base = latestTrainingRef.current;
+    const nextTraining: ApiSchemas["ActiveTraining"] = {
+      ...base,
+      exercises: base.exercises.map((item, index) => {
+        if (index !== exerciseIndex) return item;
+        const lastSet = item.sets[item.sets.length - 1];
+        const units = lastSet
+          ? cloneUnitsTemplate(lastSet)
+          : [
+              { name: "Вес", value: 0 },
+              { name: "Повторения", value: 0 },
+            ];
+        return {
+          ...item,
+          sets: [...item.sets, { done: false, units }],
+        };
+      }),
+    };
+    setTrainingWrapper(nextTraining);
+  };
+
+  const chooseAnotherSet = () => {
+    if (!continuation) return;
+    const { exerciseIndex, restTime } = continuation;
+    appendOpenSet(exerciseIndex);
+    setSelectedExerciseIndex(exerciseIndex);
+    setContinuation(null);
+    if (restTime > 0) {
+      startRest(restTime);
+      return;
+    }
+    showSetGap();
+  };
+
+  const chooseNextExercise = () => {
+    if (!continuation || continuation.kind !== "exercise") return;
+    const { restTime } = continuation;
+    setSelectedExerciseIndex(null);
+    setContinuation(null);
+    startRest(restTime);
+  };
+
+  const chooseAddExercise = () => {
+    restoreWorkoutPromptRef.current = true;
+    setContinuation(null);
+    setSelectedExerciseIndex(null);
+    openExerciseModal();
   };
 
   const finishTraining = async (snapshot?: ApiSchemas["ActiveTraining"]) => {
@@ -310,6 +424,8 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
     latestTrainingRef.current = finalData;
     onFinishStart();
     setIsResting(false);
+    setSetGapLabel(null);
+    setContinuation(null);
     // end() sends finalData itself, so the debounced update is redundant.
     if (syncTimeoutRef.current !== null) {
       window.clearTimeout(syncTimeoutRef.current);
@@ -322,20 +438,67 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
       finishingRef.current = false;
       console.error("Не удалось завершить тренировку", error);
       onFinishError();
+      const exercisesNow = latestTrainingRef.current.exercises;
+      if (getIndex(exercisesNow) === -1 && exercisesNow.length > 0) {
+        const exerciseIndex = exercisesNow.length - 1;
+        const exercise = exercisesNow[exerciseIndex];
+        promptedCompleteRef.current = true;
+        setContinuation({
+          kind: "workout",
+          exerciseIndex,
+          exerciseName: exercise?.name ?? "",
+          restTime: exercise?.restTime ?? 0,
+        });
+      }
     }
   };
 
-  const finishTrainingRef = useRef(finishTraining);
-  finishTrainingRef.current = finishTraining;
+  const dismissSetGap = useCallback(() => {
+    setSetGapLabel(null);
+  }, []);
 
   useEffect(() => {
+    if (finishingRef.current) return;
+    if (indexCurrentExercise !== -1) {
+      promptedCompleteRef.current = false;
+      return;
+    }
+    if (promptedCompleteRef.current) return;
     if (trainingData.exercises.length === 0) return;
-    if (indexCurrentExercise !== -1) return;
-    runInBackground(
-      finishTrainingRef.current(latestTrainingRef.current),
-      "Не удалось завершить тренировку",
-    );
-  }, [indexCurrentExercise, trainingData.exercises.length]);
+
+    promptedCompleteRef.current = true;
+    const exerciseIndex = trainingData.exercises.length - 1;
+    const exercise = trainingData.exercises[exerciseIndex];
+    setContinuation((current) => {
+      if (current) return current;
+      return {
+        kind: "workout",
+        exerciseIndex,
+        exerciseName: exercise?.name ?? "",
+        restTime: exercise?.restTime ?? 0,
+      };
+    });
+  }, [indexCurrentExercise, trainingData.exercises]);
+
+  useEffect(() => {
+    if (isExerciseModalOpen) return;
+    if (!restoreWorkoutPromptRef.current) return;
+    restoreWorkoutPromptRef.current = false;
+    if (finishingRef.current) return;
+
+    const exercisesNow = latestTrainingRef.current.exercises;
+    if (getIndex(exercisesNow) !== -1 || exercisesNow.length === 0) return;
+
+    const exerciseIndex = exercisesNow.length - 1;
+    const exercise = exercisesNow[exerciseIndex];
+    promptedCompleteRef.current = true;
+    setContinuation({
+      kind: "workout",
+      exerciseIndex,
+      exerciseName: exercise?.name ?? "",
+      restTime: exercise?.restTime ?? 0,
+    });
+  }, [isExerciseModalOpen]);
 
   const setTrainingWrapper = (
     value: React.SetStateAction<ApiSchemas["ActiveTraining"]>,
@@ -351,6 +514,16 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
 
     scheduleTrainingSync(value);
     setTrainingData(value);
+  };
+
+  /** Current-set edits stay local until the set is completed or the workout ends. */
+  const setTrainingLocal = (
+    value: React.SetStateAction<ApiSchemas["ActiveTraining"]>,
+  ) => {
+    const next =
+      typeof value === "function" ? value(latestTrainingRef.current) : value;
+    latestTrainingRef.current = next;
+    setTrainingData(next);
   };
 
   useEffect(() => {
@@ -391,15 +564,6 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
 
   if (!trainingData || trainingData.exercises.length === 0) return null;
 
-  if (indexCurrentExercise === -1) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <Loader size="large" />
-        <span className="ml-4">Идет завершение тренировки</span>
-      </div>
-    );
-  }
-
   return (
     <div className={styles.container}>
       <div className={styles.layoutContainer}>
@@ -413,7 +577,7 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
                 <CurrentExercise
                   exercise={activeExercise}
                   exerciseIndex={activeExerciseIndex}
-                  setTraining={setTrainingWrapper}
+                  setTraining={setTrainingLocal}
                   onCompleteSet={(set) => {
                     runInBackground(
                       handleSetCompletion(set),
@@ -481,6 +645,19 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
           nextLabel={restHint}
         />
       )}
+      {setGapLabel && !isResting && (
+        <SetTransition nextLabel={setGapLabel} onContinue={dismissSetGap} />
+      )}
+      <ContinuationPrompt
+        prompt={continuation}
+        onAnotherSet={chooseAnotherSet}
+        onNextExercise={chooseNextExercise}
+        onAddExercise={chooseAddExercise}
+        onFinish={() => {
+          void finishTraining();
+        }}
+        onDismiss={() => setContinuation(null)}
+      />
     </div>
   );
 };

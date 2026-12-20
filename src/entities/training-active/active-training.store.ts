@@ -32,6 +32,9 @@ export { isLocalHistoryId } from "@/entities/offline";
 const END_ONLINE_WAIT_MS = 20_000;
 
 let endingPromise: Promise<string> | null = null;
+/** Serializes PATCH enqueue so an older snapshot cannot be queued after a newer one. */
+let changeQueue: Promise<void> = Promise.resolve();
+let latestChangeBody: ApiSchemas["ActiveTraining"] | null = null;
 
 function raceWithTimeout(
   work: Promise<unknown>,
@@ -201,19 +204,43 @@ class ActiveTrainingStore {
   async change(
     nextData: ApiSchemas["ActiveTraining"],
   ): Promise<ApiSchemas["ActiveTraining"]> {
-    this.isUpdating = true;
+    if (this.isEnding) return nextData;
+
+    latestChangeBody = nextData;
+    const task = changeQueue.then(async () => {
+      if (this.isEnding || latestChangeBody !== nextData) return;
+      await this.writeChange(nextData);
+    });
+    changeQueue = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    await task;
+    return nextData;
+  }
+
+  /** Persist one snapshot. Caller must already be inside `changeQueue`. */
+  private async writeChange(nextData: ApiSchemas["ActiveTraining"]) {
+    runInAction(() => {
+      this.isUpdating = true;
+    });
     try {
+      if (this.isEnding || latestChangeBody !== nextData) return;
+
       runInAction(() => {
+        if (this.isEnding || latestChangeBody !== nextData) return;
         this.data = nextData;
         this.error = undefined;
       });
       await writeActiveTrainingSnapshot(nextData);
+      if (this.isEnding || latestChangeBody !== nextData) return;
+
       await enqueueMutation({
         type: "active.update",
         body: nextData,
       });
+      if (this.isEnding || latestChangeBody !== nextData) return;
       requestFlush();
-      return nextData;
     } finally {
       runInAction(() => {
         this.isUpdating = false;
@@ -360,6 +387,10 @@ class ActiveTrainingStore {
       if (!snapshotToSync) {
         throw new Error("ActiveTrainingDataMissing");
       }
+
+      // Drop weight-edit and other updates that were captured before this finish.
+      latestChangeBody = snapshotToSync;
+      await changeQueue;
 
       runInAction(() => {
         syncEngine.lastEndedHistoryId = null;
