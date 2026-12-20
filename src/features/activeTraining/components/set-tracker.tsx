@@ -116,6 +116,8 @@ export function SetTracker({
               ? summaryForRow(set, seed)
               : formatSetSummary(set);
             const label = summary || (isCurrent ? "сейчас" : "—");
+            const canDelete =
+              !set.done && exercise.sets.length > 1 && !isCurrent;
 
             return (
               <li
@@ -130,7 +132,7 @@ export function SetTracker({
                 </span>
                 <span
                   className={cn(
-                    "min-w-0 flex-1 text-sm tabular-nums sm:text-base",
+                    "min-w-0 flex-1 truncate whitespace-nowrap text-sm tabular-nums sm:text-base",
                     set.done ? "text-muted-foreground" : "text-foreground",
                     isCurrent && "font-medium text-foreground",
                   )}
@@ -143,18 +145,20 @@ export function SetTracker({
                     aria-label="Выполнен"
                   />
                 )}
-                {!set.done && exercise.sets.length > 1 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-8 text-muted-foreground hover:text-destructive"
-                    aria-label={`Удалить подход ${index + 1}`}
-                    onClick={() => deleteSet(index)}
-                  >
-                    <XIcon className="size-4" />
-                  </Button>
-                )}
+                <span className="flex size-8 shrink-0 items-center justify-center">
+                  {canDelete && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 text-muted-foreground hover:text-destructive"
+                      aria-label={`Удалить подход ${index + 1}`}
+                      onClick={() => deleteSet(index)}
+                    >
+                      <XIcon className="size-4" />
+                    </Button>
+                  )}
+                </span>
               </li>
             );
           })}

@@ -233,6 +233,7 @@ export const TrainingChanges: FC<TrainingChangesProps> = ({
   const duplicateExercise = (index: number) => {
     if (!activeTraining) return;
 
+    exerciseKeys.insert(index + 1);
     setActiveTraining((prev) => {
       if (!prev) return prev;
 
@@ -246,7 +247,11 @@ export const TrainingChanges: FC<TrainingChangesProps> = ({
 
       return {
         ...prev,
-        exercises: [...prev.exercises, newExercise],
+        exercises: [
+          ...prev.exercises.slice(0, index + 1),
+          newExercise,
+          ...prev.exercises.slice(index + 1),
+        ],
       };
     });
   };

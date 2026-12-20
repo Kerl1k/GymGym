@@ -143,13 +143,15 @@ export const TrainingCreate: FC<TrainingCreateProps> = ({
 
   const duplicateExercise = (index: number) => {
     const exerciseToDuplicate = form.exerciseTypes[index];
+    exerciseKeys.insert(index + 1);
     setForm((prev) => ({
       ...prev,
       exerciseTypes: [
-        ...prev.exerciseTypes,
+        ...prev.exerciseTypes.slice(0, index + 1),
         {
           ...exerciseToDuplicate,
         },
+        ...prev.exerciseTypes.slice(index + 1),
       ],
     }));
   };

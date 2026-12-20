@@ -18,6 +18,10 @@ import {
 } from "@/entities/offline";
 import { trainingStore } from "@/entities/training/training.store";
 import { trainingHistoryStore } from "@/entities/training-history/training-history.store";
+import {
+  reorderByReference,
+  restoreExercisesByIds,
+} from "@/shared/lib/exercise-order";
 import { normalizeActiveTrainingRest } from "@/shared/lib/rest-time";
 import { ApiSchemas } from "@/shared/schema";
 
@@ -94,12 +98,45 @@ class ActiveTrainingStore {
   applyActiveTraining(data: ApiSchemas["ActiveTraining"] | null) {
     if (data && this.ignoreIncomingActive) return;
     this.adoptExternal(data);
+    if (this.data) {
+      void writeActiveTrainingSnapshot(this.data);
+    }
   }
 
   /** Server and cache payloads use 60s when rest was never set. */
   private adoptExternal(data: ApiSchemas["ActiveTraining"] | null) {
-    this.data = data ? normalizeActiveTrainingRest(data) : null;
+    const normalized = data ? normalizeActiveTrainingRest(data) : null;
+    this.data = normalized
+      ? this.withLocalExerciseOrder(normalized)
+      : null;
     this.error = data ? undefined : "NotFound";
+  }
+
+  private withLocalExerciseOrder(
+    data: ApiSchemas["ActiveTraining"],
+    reference?: Array<{ id?: string; name?: string }> | null,
+  ): ApiSchemas["ActiveTraining"] {
+    const orderSource = reference ?? this.data?.exercises;
+    if (!orderSource || orderSource.length === 0) return data;
+    if (
+      this.data &&
+      this.data.dateStart !== data.dateStart &&
+      reference == null
+    ) {
+      return data;
+    }
+    const savedIds = orderSource
+      .map((exercise) => exercise.id)
+      .filter((id): id is string => Boolean(id));
+    const fallback = this.data?.exercises ?? [];
+
+    return {
+      ...data,
+      exercises:
+        savedIds.length === orderSource.length
+          ? restoreExercisesByIds(data.exercises, savedIds, fallback)
+          : reorderByReference(data.exercises, orderSource),
+    };
   }
 
   async hydrateFromCache(): Promise<void> {
@@ -164,7 +201,7 @@ class ActiveTrainingStore {
       }
 
       const serverData = result.data
-        ? normalizeActiveTrainingRest(result.data)
+        ? this.withLocalExerciseOrder(normalizeActiveTrainingRest(result.data))
         : null;
       if (serverData && this.ignoreIncomingActive) {
         return;
@@ -293,8 +330,24 @@ class ActiveTrainingStore {
             throw result.error;
           }
 
-          const serverActive = result.data
+          const catalog = await exercisesStore.readCatalog();
+          const localActive = buildActiveTrainingFromTemplate(
+            template,
+            dateStart,
+            catalog,
+          );
+          const normalized = result.data
             ? normalizeActiveTrainingRest(result.data)
+            : null;
+          const serverActive = normalized
+            ? {
+                ...normalized,
+                exercises: restoreExercisesByIds(
+                  normalized.exercises,
+                  template.exerciseTypes.map((exercise) => exercise.id),
+                  localActive.exercises,
+                ),
+              }
             : null;
           if (serverActive) {
             runInAction(() => {

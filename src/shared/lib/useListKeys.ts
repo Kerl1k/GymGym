@@ -27,9 +27,13 @@ export function useListKeys(length: number) {
     keys.splice(to, 0, key);
   };
 
+  const insert = (index: number) => {
+    keys.splice(index, 0, createKey());
+  };
+
   const reset = () => {
     keys.length = 0;
   };
 
-  return { keys, remove, move, reset };
+  return { keys, remove, move, insert, reset };
 }

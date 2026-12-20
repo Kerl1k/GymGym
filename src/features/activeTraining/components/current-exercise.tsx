@@ -74,19 +74,64 @@ function sameUnitValue(a: number, b: number): boolean {
   return Math.abs(a - b) < 0.01;
 }
 
+function isWeightUnit(name: string | undefined, unitIndex: number): boolean {
+  const normalized = (name ?? "").trim().toLowerCase().replace(/\.+$/g, "");
+  if (!normalized) return unitIndex === WEIGHT_UNIT_INDEX;
+  return (
+    normalized.startsWith("вес") ||
+    normalized.startsWith("кг") ||
+    normalized === "kg" ||
+    normalized === "lb" ||
+    normalized === "lbs" ||
+    normalized === "weight"
+  );
+}
+
+function isRepsUnit(name: string | undefined, unitIndex: number): boolean {
+  const normalized = (name ?? "").trim().toLowerCase().replace(/\.+$/g, "");
+  if (!normalized) return unitIndex === REPS_UNIT_INDEX;
+  return (
+    ["раз", "повт", "повтор", "повторения", "reps", "rep"].includes(
+      normalized,
+    ) ||
+    normalized.startsWith("повт") ||
+    normalized.startsWith("повтор")
+  );
+}
+
+type PresetLayout = "weight" | "reps" | "wrap";
+
+function presetLayoutForUnit(
+  name: string | undefined,
+  unitIndex: number,
+): PresetLayout {
+  if (isWeightUnit(name, unitIndex)) return "weight";
+  if (isRepsUnit(name, unitIndex)) return "reps";
+  return "wrap";
+}
+
 function UnitPresets({
   presets,
   value,
+  layout,
   onSelect,
 }: {
   presets: number[];
   value: number;
+  layout: PresetLayout;
   onSelect: (preset: number) => void;
 }) {
   if (presets.length === 0) return null;
 
   return (
-    <div className="mt-3 flex gap-2 overflow-x-auto px-1 pt-1 pb-4">
+    <div
+      className={cn(
+        "mt-3 px-1",
+        layout === "reps"
+          ? "grid grid-cols-3 gap-2"
+          : "flex flex-wrap justify-center gap-1.5",
+      )}
+    >
       {presets.map((preset) => {
         const selected = sameUnitValue(value, preset);
         return (
@@ -96,7 +141,9 @@ function UnitPresets({
             aria-pressed={selected}
             onClick={() => onSelect(preset)}
             className={cn(
-              "h-11 min-w-12 shrink-0 rounded-lg border px-3 text-base font-medium tabular-nums transition-colors",
+              "rounded-lg border font-medium tabular-nums transition-colors",
+              "h-9 text-sm",
+              layout === "reps" ? "w-full" : "min-w-9 px-2",
               selected
                 ? "border-primary bg-primary text-primary-foreground"
                 : "border-border bg-muted text-foreground hover:bg-muted/80",
@@ -262,70 +309,111 @@ export function CurrentExercise({
             const value = draftValues[unitIndex] ?? 0;
             const previousUnit = historySet?.units?.[unitIndex];
             const isEditing = editingUnitIndex === unitIndex;
+            const weightUnit = isWeightUnit(unit.name, unitIndex);
+            const presetLayout = presetLayoutForUnit(unit.name, unitIndex);
+            const valueSlotClass =
+              "box-border h-11 max-h-11 min-h-11 w-24 shrink-0 self-center p-0 leading-none sm:h-12 sm:max-h-12 sm:min-h-12 sm:w-28";
+            const stepperClass =
+              "size-11 shrink-0 touch-manipulation self-center rounded-2xl p-0 sm:size-12";
+            const stepperIconClass = "size-5";
 
             return (
               <div key={`${unit.name}-${unitIndex}`} className="text-center">
                 <div className="mb-2 text-sm font-medium text-muted-foreground">
                   {unit.name}
                 </div>
-                <div className="flex items-center justify-center gap-3 sm:gap-6">
+                <div
+                  className="flex h-11 flex-nowrap items-center justify-center gap-1.5 sm:h-12 sm:gap-2"
+                >
+                  {weightUnit && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className={cn(stepperClass, "text-sm font-semibold")}
+                      disabled={!canEdit || value <= 0}
+                      aria-label={`Уменьшить ${unit.name} на 5`}
+                      onClick={() => changeUnit(unitIndex, value - 5)}
+                    >
+                      −5
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="outline"
-                    className="size-16 touch-manipulation rounded-2xl p-0 sm:size-20"
+                    className={stepperClass}
                     disabled={!canEdit || value <= 0}
                     aria-label={`Уменьшить ${unit.name}`}
                     onClick={() => changeUnit(unitIndex, value - 1)}
                   >
-                    <MinusIcon className="size-7" />
+                    <MinusIcon className={stepperIconClass} />
                   </Button>
 
-                  {isEditing ? (
-                    <input
-                      autoFocus
-                      inputMode="decimal"
-                      aria-label={unit.name}
-                      value={editingText}
-                      onChange={(event) => setEditingText(event.target.value)}
-                      onFocus={(event) => event.target.select()}
-                      onBlur={() => {
-                        changeUnit(unitIndex, parseDecimalInput(editingText));
-                        setEditingUnitIndex(null);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.currentTarget.blur();
-                        }
-                      }}
-                      className="w-32 border-b border-input bg-transparent text-center text-5xl font-bold tabular-nums text-foreground outline-none sm:text-6xl"
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      className="min-w-28 touch-manipulation text-5xl font-bold tabular-nums text-foreground sm:min-w-36 sm:text-6xl"
-                      aria-label={canEdit ? `Изменить ${unit.name}` : unit.name}
-                      onClick={() => {
-                        if (!canEdit) return;
-                        setEditingText(
-                          value === 0 ? "" : formatUnitValue(value),
-                        );
-                        setEditingUnitIndex(unitIndex);
-                      }}
-                    >
-                      {formatUnitValue(value)}
-                    </button>
-                  )}
+                  <div className={cn("relative", valueSlotClass)}>
+                    {isEditing ? (
+                      <input
+                        autoFocus
+                        inputMode="decimal"
+                        aria-label={unit.name}
+                        value={editingText}
+                        onChange={(event) => setEditingText(event.target.value)}
+                        onFocus={(event) => event.target.select()}
+                        onBlur={() => {
+                          changeUnit(unitIndex, parseDecimalInput(editingText));
+                          setEditingUnitIndex(null);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.currentTarget.blur();
+                          }
+                        }}
+                        className={cn(
+                          "absolute inset-0 m-0 box-border h-full w-full appearance-none border-0 border-b border-input bg-transparent p-0 text-center font-bold tabular-nums text-foreground outline-none",
+                          "text-4xl leading-[2.75rem] sm:text-5xl sm:leading-[3rem]",
+                        )}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className={cn(
+                          "absolute inset-0 flex h-full w-full touch-manipulation items-center justify-center font-bold tabular-nums text-foreground",
+                          "text-4xl sm:text-5xl",
+                        )}
+                        aria-label={canEdit ? `Изменить ${unit.name}` : unit.name}
+                        onClick={() => {
+                          if (!canEdit) return;
+                          setEditingText(
+                            value === 0 ? "" : formatUnitValue(value),
+                          );
+                          setEditingUnitIndex(unitIndex);
+                        }}
+                      >
+                        {formatUnitValue(value)}
+                      </button>
+                    )}
+                  </div>
 
                   <Button
                     type="button"
                     variant="outline"
-                    className="size-16 touch-manipulation rounded-2xl p-0 sm:size-20"
+                    className={stepperClass}
                     disabled={!canEdit}
                     aria-label={`Увеличить ${unit.name}`}
                     onClick={() => changeUnit(unitIndex, value + 1)}
                   >
-                    <PlusIcon className="size-7" />
+                    <PlusIcon className={stepperIconClass} />
                   </Button>
+                  {weightUnit && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className={cn(stepperClass, "text-sm font-semibold")}
+                      disabled={!canEdit}
+                      aria-label={`Увеличить ${unit.name} на 5`}
+                      onClick={() => changeUnit(unitIndex, value + 5)}
+                    >
+                      +5
+                    </Button>
+                  )}
                 </div>
                 {previousUnit && (
                   <p className="mt-2 text-xs text-muted-foreground sm:text-sm">
@@ -337,6 +425,7 @@ export function CurrentExercise({
                   <UnitPresets
                     presets={getPresetsForUnit(unit.name, unitIndex)}
                     value={value}
+                    layout={presetLayout}
                     onSelect={(preset) => changeUnit(unitIndex, preset)}
                   />
                 )}

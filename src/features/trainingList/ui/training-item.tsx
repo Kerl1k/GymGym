@@ -166,7 +166,7 @@ export function TrainingItem({
               : training.exerciseTypes.slice(0, 5)
             ).map((exercise, index) => (
               <div
-                key={exercise.id}
+                key={`${exercise.id}-${index}`}
                 className="flex flex-col gap-2 rounded-lg border border-border bg-muted/50 p-2 transition-colors hover:bg-muted sm:p-3"
               >
                 <div className="flex min-w-0 items-center gap-2 sm:gap-3">

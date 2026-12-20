@@ -9,6 +9,7 @@ import {
   idbGet,
   idbSet,
 } from "./db";
+import { remapTrainingExerciseOrderIds } from "./training-exercise-order";
 
 import type {
   ActiveTrainingSnapshot,
@@ -114,6 +115,8 @@ export async function remapSnapshotsIds(
   serverId: string,
 ): Promise<void> {
   if (!tempId || !serverId || tempId === serverId) return;
+
+  await remapTrainingExerciseOrderIds(tempId, serverId);
 
   const exercises = await readExercisesSnapshot();
   if (exercises) {

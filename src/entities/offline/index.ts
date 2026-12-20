@@ -29,3 +29,9 @@ export {
   createLocalHistoryId,
   isLocalHistoryId,
 } from "./local-history-id";
+export {
+  forgetTrainingExerciseOrder,
+  getTrainingExerciseOrder,
+  hydrateTrainingExerciseOrders,
+  rememberTrainingExerciseOrder,
+} from "./training-exercise-order";

@@ -6,12 +6,20 @@ import {
   connectivityStore,
   createLocalTraining,
   enqueueMutation,
+  forgetTrainingExerciseOrder,
+  getTrainingExerciseOrder,
+  hydrateTrainingExerciseOrders,
   readTrainingsSnapshot,
+  rememberTrainingExerciseOrder,
   removeTrainingFromSnapshot,
   requestFlush,
   upsertTrainingInSnapshot,
   writeTrainingsSnapshot,
 } from "@/entities/offline";
+import {
+  reorderByReference,
+  restoreExercisesByIds,
+} from "@/shared/lib/exercise-order";
 import { normalizeRestTime } from "@/shared/lib/rest-time";
 import { ApiSchemas } from "@/shared/schema";
 
@@ -115,41 +123,95 @@ class TrainingStore {
     return this.listUnavailable.get(this.listKey(query)) ?? false;
   }
 
+  private withLocalExerciseOrder(
+    training: ApiSchemas["Training"],
+    local?: ApiSchemas["Training"] | null,
+  ): ApiSchemas["Training"] {
+    const reference = local ?? this.byId.get(training.id);
+    const savedIds =
+      getTrainingExerciseOrder(training.id) ??
+      (reference ? getTrainingExerciseOrder(reference.id) : undefined) ??
+      reference?.exerciseTypes.map((exercise) => exercise.id);
+
+    if (!savedIds || savedIds.length === 0) {
+      if (!reference) return training;
+      return {
+        ...training,
+        exerciseTypes: reorderByReference(
+          training.exerciseTypes,
+          reference.exerciseTypes,
+        ),
+      };
+    }
+
+    return {
+      ...training,
+      exerciseTypes: restoreExercisesByIds(
+        training.exerciseTypes,
+        savedIds,
+        reference?.exerciseTypes ?? [],
+      ),
+    };
+  }
+
   applySnapshot(content: ApiSchemas["Training"][]) {
+    const orderedContent = content.map((training) =>
+      this.withLocalExerciseOrder(
+        training,
+        this.byId.get(training.id) ?? training,
+      ),
+    );
     this.lists.forEach((_, key) => {
       const query = parseSerializedObject<TrainingListQuery>(key);
       if (!query) return;
-      const filtered = content.filter((item) => this.matchesListFilter(item, query));
+      const filtered = orderedContent.filter((item) => this.matchesListFilter(item, query));
       const sorted = this.sortByOrder(filtered, query);
       this.lists.set(key, { content: sorted.slice(0, query.limit) });
     });
-    content.forEach((training) => {
+    orderedContent.forEach((training) => {
       this.byId.set(training.id, training);
     });
   }
 
   replaceId(tempId: string, serverTraining: ApiSchemas["Training"]) {
+    const local = this.byId.get(tempId);
+    const ordered = this.withLocalExerciseOrder(
+      { ...serverTraining, id: serverTraining.id },
+      local,
+    );
+    const savedIds =
+      getTrainingExerciseOrder(serverTraining.id) ??
+      getTrainingExerciseOrder(tempId) ??
+      local?.exerciseTypes.map((exercise) => exercise.id) ??
+      ordered.exerciseTypes.map((exercise) => exercise.id);
+    void rememberTrainingExerciseOrder(ordered.id, savedIds);
     this.lists.forEach((list, key) => {
       if (!list?.content) return;
       this.lists.set(key, {
         ...list,
         content: list.content.map((item) =>
-          item.id === tempId ? serverTraining : item,
+          item.id === tempId ? ordered : item,
         ),
       });
     });
     if (this.byId.has(tempId)) {
       this.byId.delete(tempId);
     }
-    this.byId.set(serverTraining.id, serverTraining);
+    this.byId.set(ordered.id, ordered);
+    void upsertTrainingInSnapshot(ordered);
   }
 
   async hydrateFromCache(): Promise<void> {
     if (this.hydrated) return;
+    await hydrateTrainingExerciseOrders();
     const snapshot = await readTrainingsSnapshot();
     if (snapshot?.content) {
+      const restored = snapshot.content.map((training) =>
+        this.withLocalExerciseOrder(training, training),
+      );
+      await writeTrainingsSnapshot(restored);
       runInAction(() => {
-        this.applySnapshot(snapshot.content);
+        this.applySnapshot(restored);
         this.hydrated = true;
       });
     }
@@ -157,6 +219,7 @@ class TrainingStore {
 
   async fetchList(query: TrainingListQuery, force = false): Promise<void> {
     await this.hydrateFromCache();
+    await hydrateTrainingExerciseOrders();
     const key = this.listKey(query);
     if ((this.listLoading.get(key) ?? false) === true) return;
     if (!force && this.lists.get(key) !== undefined) return;
@@ -168,7 +231,10 @@ class TrainingStore {
           this.listUnavailable.set(key, true);
           return;
         }
-        const filtered = snapshot.content.filter((item) =>
+        const restored = snapshot.content.map((item) =>
+          this.withLocalExerciseOrder(item, item),
+        );
+        const filtered = restored.filter((item) =>
           this.matchesListFilter(item, query),
         );
         const sorted = this.sortByOrder(filtered, query);
@@ -190,15 +256,19 @@ class TrainingStore {
       const content = result.data?.content ?? [];
       // Merge into full snapshot for offline filtering later
       const previous = (await readTrainingsSnapshot())?.content ?? [];
+      const previousById = new Map(previous.map((item) => [item.id, item]));
+      const orderedContent = content.map((item) =>
+        this.withLocalExerciseOrder(item, previousById.get(item.id)),
+      );
       const mergedMap = new Map(previous.map((item) => [item.id, item]));
-      content.forEach((item) => mergedMap.set(item.id, item));
+      orderedContent.forEach((item) => mergedMap.set(item.id, item));
       const merged = [...mergedMap.values()];
       await writeTrainingsSnapshot(merged);
 
       runInAction(() => {
         this.listUnavailable.set(key, false);
-        this.lists.set(key, { content });
-        content.forEach((training) => this.byId.set(training.id, training));
+        this.lists.set(key, { content: orderedContent });
+        orderedContent.forEach((training) => this.byId.set(training.id, training));
         this.hydrated = true;
       });
     } catch {
@@ -208,7 +278,10 @@ class TrainingStore {
           this.listUnavailable.set(key, true);
           return;
         }
-        const filtered = snapshot.content.filter((item) =>
+        const restored = snapshot.content.map((item) =>
+          this.withLocalExerciseOrder(item, item),
+        );
+        const filtered = restored.filter((item) =>
           this.matchesListFilter(item, query),
         );
         const sorted = this.sortByOrder(filtered, query);
@@ -233,6 +306,7 @@ class TrainingStore {
   async fetchById(trainingId: string, force = false): Promise<void> {
     if (!trainingId) return;
     await this.hydrateFromCache();
+    await hydrateTrainingExerciseOrders();
     if ((this.byIdLoading.get(trainingId) ?? false) === true) return;
     if (!force && this.byId.get(trainingId) !== undefined) return;
 
@@ -240,7 +314,10 @@ class TrainingStore {
       const snapshot = await readTrainingsSnapshot();
       const found = snapshot?.content.find((item) => item.id === trainingId) ?? null;
       runInAction(() => {
-        this.byId.set(trainingId, found);
+        this.byId.set(
+          trainingId,
+          found ? this.withLocalExerciseOrder(found, found) : null,
+        );
       });
       return;
     }
@@ -258,7 +335,9 @@ class TrainingStore {
       });
       if (result.error) throw result.error;
 
-      const training = result.data ?? null;
+      const training = result.data
+        ? this.withLocalExerciseOrder(result.data)
+        : null;
       if (training) {
         await upsertTrainingInSnapshot(training);
       }
@@ -271,7 +350,7 @@ class TrainingStore {
       const found = snapshot?.content.find((item) => item.id === trainingId);
       if (found) {
         runInAction(() => {
-          this.byId.set(trainingId, found);
+          this.byId.set(trainingId, this.withLocalExerciseOrder(found, found));
         });
       } else {
         throw new Error("TrainingUnavailable");
@@ -310,6 +389,10 @@ class TrainingStore {
       });
 
       await upsertTrainingInSnapshot(local);
+      await rememberTrainingExerciseOrder(
+        local.id,
+        data.exerciseTypes.map((exercise) => exercise.id),
+      );
       await enqueueMutation({
         type: "training.create",
         tempId: local.id,
@@ -356,6 +439,10 @@ class TrainingStore {
         this.lists.clear();
       });
       await upsertTrainingInSnapshot(updated);
+      await rememberTrainingExerciseOrder(
+        data.id,
+        data.exerciseTypes.map((exercise) => exercise.id),
+      );
       await enqueueMutation({
         type: "training.update",
         entityId: data.id,
@@ -377,6 +464,7 @@ class TrainingStore {
         this.byId.delete(trainingId);
       });
       await removeTrainingFromSnapshot(trainingId);
+      await forgetTrainingExerciseOrder(trainingId);
       await enqueueMutation({
         type: "training.delete",
         entityId: trainingId,
