@@ -492,6 +492,72 @@
   color: var(--muted-foreground);
 }
 
+.heatmapScroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.heatmap {
+  display: flex;
+  gap: 3px;
+  width: max-content;
+}
+
+.heatmapLabels {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 0;
+}
+
+.heatmapLabel {
+  display: block;
+  height: 11px;
+  min-height: 11px;
+  font-size: 9px;
+  line-height: 11px;
+  color: var(--muted-foreground);
+}
+
+.heatmapColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.heatmapCell {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--muted);
+  flex-shrink: 0;
+
+  &[data-level="1"] {
+    background: color-mix(in srgb, var(--primary) 40%, var(--muted));
+  }
+
+  &[data-level="2"] {
+    background: color-mix(in srgb, var(--primary) 70%, var(--muted));
+  }
+
+  &[data-level="3"] {
+    background: var(--primary);
+  }
+
+  &[data-future="true"] {
+    opacity: 0.28;
+  }
+}
+
+.heatmapLegend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
 @media (max-width: 768px) {
   .page {
     padding: 10px;
