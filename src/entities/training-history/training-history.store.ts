@@ -95,6 +95,9 @@ function projectHistory(
   return sorted.slice(start, start + limit);
 }
 
+/** In-flight list fetches, so overlapping callers wait instead of reading an empty list. */
+const historyListInflight = new Map<string, Promise<void>>();
+
 function isNetworkFailure(error: unknown): boolean {
   if (!connectivityStore.isOnline) return true;
   if (error instanceof TypeError) return true;
@@ -235,9 +238,25 @@ class TrainingHistoryStore {
 
   async fetchList(query: HistoryListQuery, force = false): Promise<void> {
     const key = this.listKey(query);
-    if ((this.listLoading.get(key) ?? false) === true) return;
+    const inflight = historyListInflight.get(key);
+    if (inflight) {
+      await inflight;
+      return;
+    }
     if (!force && this.lists.get(key) !== undefined) return;
 
+    const request = this.loadList(query, key);
+    historyListInflight.set(key, request);
+    try {
+      await request;
+    } finally {
+      if (historyListInflight.get(key) === request) {
+        historyListInflight.delete(key);
+      }
+    }
+  }
+
+  private async loadList(query: HistoryListQuery, key: string): Promise<void> {
     this.listLoading.set(key, true);
     try {
       await this.loadCatalog();

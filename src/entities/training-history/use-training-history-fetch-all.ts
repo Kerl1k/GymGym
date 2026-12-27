@@ -37,7 +37,10 @@ export async function fetchAllTrainingHistory(
       page,
     });
     await trainingHistoryStore.fetchList(query, true);
-    const content = trainingHistoryStore.getList(query)?.content ?? [];
+    const list = trainingHistoryStore.getList(query);
+    // A missing list means the fetch did not publish, not that the page is empty.
+    if (!list) break;
+    const content = list.content ?? [];
     all.push(...content);
     if (content.length < FETCH_ALL_PAGE_SIZE) break;
   }
