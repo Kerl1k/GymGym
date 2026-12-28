@@ -13,6 +13,7 @@ export async function prefetchProtectedRouteModules(): Promise<void> {
     import("@/features/trainingEnd/training-end.page"),
     import("@/features/trainingHistory/training-history.page"),
     import("@/features/statistics/statistics.page"),
+    import("@/features/yearReview/year-review.page"),
     import("@/features/auth/login.page"),
     import("@/features/auth/register.page"),
   ]);

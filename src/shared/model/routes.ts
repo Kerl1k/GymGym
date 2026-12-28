@@ -11,6 +11,7 @@ export const ROUTES = {
   PROFILE: "/profile",
   TRAINING_HISTORY: "/training-history",
   STATISTICS: "/statistics",
+  YEAR_REVIEW: "/year-review",
   USERS: "/users",
   USER: "/users/:id",
 } as const;

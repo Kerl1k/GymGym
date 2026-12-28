@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { Outlet } from "react-router-dom";
 
 import { AppHeader } from "@/features/header";
+import { YearReviewPrompt } from "@/features/yearReview";
 import { Toaster } from "@/shared/ui/kit/toaster";
 
 export function App() {
@@ -34,6 +35,7 @@ export function App() {
   return (
     <div className="min-h-screen flex flex-col font-brand transition-colors duration-300 relative">
       <AppHeader darkMode={darkMode} setDarkMode={setDarkMode} />
+      <YearReviewPrompt />
       <main className="flex-1 bg-background text-foreground">
         <Outlet />
       </main>

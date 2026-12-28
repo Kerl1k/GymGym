@@ -9,6 +9,7 @@ export { TrainingHistoryList } from "./training-history-list";
 export { UserProfileView } from "./user-profile-view";
 export type { UserProfileViewProps } from "./user-profile-view";
 export {
+  computeActivityHeatmap,
   computeBestByExercise,
   computeDayOfWeekDistribution,
   computeMuscleDistribution,
@@ -16,6 +17,7 @@ export {
   computePersonalRecords,
   computeTopPrograms,
   computeWeeklyActivity,
+  type HeatmapDay,
   formatHistoryDate,
   formatShortDate,
   isBetterRecord,

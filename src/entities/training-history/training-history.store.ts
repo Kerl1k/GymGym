@@ -233,6 +233,30 @@ class TrainingHistoryStore {
     });
   }
 
+  /**
+   * Walk every page until a short page. The list cache is projected from the
+   * local catalog and does not keep `meta.pages`, so page count is not used.
+   */
+  async fetchAll(
+    pageSize = 100,
+    maxPages = 50,
+  ): Promise<ApiSchemas["TrainingHistory"][]> {
+    const orderBy = JSON.stringify({ dateStart: "desc" });
+
+    for (let page = 1; page <= maxPages; page += 1) {
+      const query = { limit: pageSize, page, orderBy };
+      await this.fetchList(query, true);
+      const content = this.getList(query)?.content ?? [];
+      if (content.length < pageSize) break;
+    }
+
+    const catalog = await this.loadCatalog();
+    return [...catalog].sort(
+      (a, b) =>
+        new Date(b.dateStart).getTime() - new Date(a.dateStart).getTime(),
+    );
+  }
+
   async fetchList(query: HistoryListQuery, force = false): Promise<void> {
     const key = this.listKey(query);
     if ((this.listLoading.get(key) ?? false) === true) return;

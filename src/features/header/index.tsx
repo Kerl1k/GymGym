@@ -160,6 +160,18 @@ export function AppHeader({ darkMode, setDarkMode }: AppHeaderProps) {
             className="justify-start text-sm sm:text-base hover-lift"
             asChild
           >
+            <Link
+              to={ROUTES.YEAR_REVIEW}
+              onClick={() => setIsMenuOpen(false)}
+            >
+              Итоги 2026
+            </Link>
+          </Button>
+          <Button
+            variant="ghost"
+            className="justify-start text-sm sm:text-base hover-lift"
+            asChild
+          >
             <Link to={ROUTES.TRAINING} onClick={() => setIsMenuOpen(false)}>
               Тренировки
             </Link>

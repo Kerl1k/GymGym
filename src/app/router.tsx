@@ -59,6 +59,10 @@ export const router = createBrowserRouter([
             lazy: () => import("@/features/statistics/statistics.page"),
           },
           {
+            path: ROUTES.YEAR_REVIEW,
+            lazy: () => import("@/features/yearReview/year-review.page"),
+          },
+          {
             path: ROUTES.USERS,
             lazy: () => import("@/features/users/users.page"),
           },
