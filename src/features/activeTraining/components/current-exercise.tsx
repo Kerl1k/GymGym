@@ -26,6 +26,10 @@ import {
 import { formatUnitValue } from "../model/set-summary";
 import { getPresetsForUnit } from "../ui/NotedWeightModal.utils";
 
+import styles from "./current-exercise.module.scss";
+
+const COMPLETE_LOCK_MS = 1000;
+
 type SetSnapshot = ApiSchemas["Set"];
 type ExerciseSnapshot = ApiSchemas["ActiveTraining"]["exercises"][number];
 
@@ -175,6 +179,7 @@ export function CurrentExercise({
 }: CurrentExerciseProps) {
   const [editingUnitIndex, setEditingUnitIndex] = useState<number | null>(null);
   const [editingText, setEditingText] = useState("");
+  const [completeLocked, setCompleteLocked] = useState(false);
 
   const currentSets = exercise.sets.filter((set) => set.done).length;
   const allDone =
@@ -210,6 +215,15 @@ export function CurrentExercise({
   useEffect(() => {
     setEditingUnitIndex(null);
   }, [draftKey]);
+
+  useEffect(() => {
+    if (!completeLocked) return;
+    const timer = window.setTimeout(
+      () => setCompleteLocked(false),
+      COMPLETE_LOCK_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [completeLocked]);
 
   const canEdit =
     !!activeSet && (!activeSet.done || (allDone && showCompleteButton));
@@ -270,11 +284,12 @@ export function CurrentExercise({
   };
 
   const handleDone = () => {
-    if (!activeSet) return;
+    if (!activeSet || completeLocked) return;
     const values = draftValues.slice();
     if (editingUnitIndex !== null) {
       values[editingUnitIndex] = clampUnit(parseDecimalInput(editingText));
     }
+    setCompleteLocked(true);
     onCompleteSet(withDraftValues(activeSet, values));
   };
 
@@ -291,12 +306,17 @@ export function CurrentExercise({
     : "";
 
   return (
-    <Card className="border-primary/20">
+    <Card className={cn("border-primary/20", completeLocked && styles.advance)}>
       <CardHeader>
         <CardTitle className="text-xl sm:text-2xl md:text-3xl">
           {exercise.name}
         </CardTitle>
-        <p className="text-sm text-muted-foreground">{setLabel}</p>
+        <p
+          key={`${exercise.id}-${currentSets}`}
+          className={cn("text-sm text-muted-foreground", styles.setLabel)}
+        >
+          {setLabel}
+        </p>
       </CardHeader>
 
       <CardContent className="space-y-6">
@@ -461,6 +481,7 @@ export function CurrentExercise({
           <Button
             type="button"
             onClick={handleDone}
+            disabled={completeLocked}
             className="mx-auto h-14 w-full max-w-3xl gap-2 text-lg"
           >
             <CheckIcon className="size-5" />

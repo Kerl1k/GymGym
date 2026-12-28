@@ -1,0 +1,41 @@
+.advance {
+  animation: advancePulse 0.45s ease;
+}
+
+.setLabel {
+  display: inline-block;
+  animation: setLabelIn 0.35s ease;
+}
+
+@keyframes advancePulse {
+  0% {
+    transform: scale(1);
+  }
+
+  40% {
+    transform: scale(1.015);
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes setLabelIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .advance,
+  .setLabel {
+    animation: none;
+  }
+}

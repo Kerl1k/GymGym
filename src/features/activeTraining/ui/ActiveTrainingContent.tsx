@@ -40,7 +40,6 @@ import {
 } from "./ContinuationPrompt";
 import { ExercisesSidebar } from "./ExercisesSidebar";
 import { RestTimer } from "./RestTimer";
-import { SetTransition } from "./SetTransition";
 
 const SYNC_DEBOUNCE_MS = 1200;
 
@@ -118,7 +117,6 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
   const [isResting, setIsResting] = useState(false);
   const [restSeconds, setRestSeconds] = useState(0);
   const [restHint, setRestHint] = useState("");
-  const [setGapLabel, setSetGapLabel] = useState<string | null>(null);
   const [continuation, setContinuation] =
     useState<ContinuationPromptState | null>(null);
   const [selectedExerciseIndex, setSelectedExerciseIndex] = useState<
@@ -291,18 +289,9 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
 
   const startRest = (restTime: number) => {
     if (restTime <= 0) return;
-    setSetGapLabel(null);
     setRestSeconds(restTime);
     setRestHint(describeUpcomingSet(latestTrainingRef.current.exercises));
     setIsResting(true);
-  };
-
-  const showSetGap = () => {
-    const upcoming =
-      describeUpcomingSet(latestTrainingRef.current.exercises) ||
-      "Следующий подход";
-    setIsResting(false);
-    setSetGapLabel(upcoming);
   };
 
   const handleSetCompletion = async (completedSet: ApiSchemas["Set"]) => {
@@ -352,11 +341,6 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
       return;
     }
 
-    if (restTime <= 0) {
-      showSetGap();
-      return;
-    }
-
     startRest(restTime);
   };
 
@@ -388,11 +372,7 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
     appendOpenSet(exerciseIndex);
     setSelectedExerciseIndex(exerciseIndex);
     setContinuation(null);
-    if (restTime > 0) {
-      startRest(restTime);
-      return;
-    }
-    showSetGap();
+    startRest(restTime);
   };
 
   const chooseNextExercise = () => {
@@ -452,10 +432,6 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
       }
     }
   };
-
-  const dismissSetGap = useCallback(() => {
-    setSetGapLabel(null);
-  }, []);
 
   useEffect(() => {
     if (finishingRef.current) return;
@@ -644,9 +620,6 @@ export const ActiveTrainingContent: FC<ActiveTrainingContentProps> = ({
           isResting={isResting}
           nextLabel={restHint}
         />
-      )}
-      {setGapLabel && !isResting && (
-        <SetTransition nextLabel={setGapLabel} onContinue={dismissSetGap} />
       )}
       <ContinuationPrompt
         prompt={continuation}
